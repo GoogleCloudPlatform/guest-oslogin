@@ -47,6 +47,21 @@ enum nss_status _nss_cache_oslogin_endgrent(void);
 static const char* mock_passwd_data = nullptr;
 static bool use_mock_binary_cache = true;
 
+#if defined(__clang__) && !defined(__apple_build_version__) && \
+    __clang_major__ >= 16
+__attribute__((no_sanitize("cfi", "kcfi")))
+#elif defined(__clang__) && defined(__has_attribute)
+#if __has_attribute(no_sanitize)
+__attribute__((no_sanitize("cfi")))
+#endif
+#endif
+static FILE* CallRealFopen(const char* path, const char* mode) {
+  using FopenFn = FILE* (*)(const char*, const char*);
+  static FopenFn real_fopen =
+      reinterpret_cast<FopenFn>(dlsym(RTLD_NEXT, "fopen"));
+  return real_fopen(path, mode);
+}
+
 extern "C" {
 // Intercept fopen to serve in-memory legacy passwd cache data.
 FILE* fopen(const char* path, const char* mode) {
@@ -59,10 +74,7 @@ FILE* fopen(const char* path, const char* mode) {
     return fmemopen(const_cast<char*>(mock_passwd_data),
                     strlen(mock_passwd_data), "r");
   }
-  using FopenFn = FILE* (*)(const char*, const char*);
-  static FopenFn real_fopen =
-      reinterpret_cast<FopenFn>(dlsym(RTLD_NEXT, "fopen"));
-  return real_fopen(path, mode);
+  return CallRealFopen(path, mode);
 }
 
 // Implement the mocked functions.
